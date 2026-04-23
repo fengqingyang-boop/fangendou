@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>翻跟斗小游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            overflow: hidden;
+            background-color: #f0f0f0;
+            font-family: Arial, sans-serif;
+        }
+
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            background: linear-gradient(to bottom, #87CEEB 0%, #87CEEB 60%, #90EE90 60%, #90EE90 100%);
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            z-index: 1000;
+        }
+
+        #ui h2 {
+            margin-bottom: 10px;
+            font-size: 18px;
+        }
+
+        #ui p {
+            margin: 5px 0;
+            font-size: 16px;
+        }
+
+        #status {
+            margin-top: 10px;
+            padding: 5px;
+            border-radius: 5px;
+            text-align: center;
+        }
+
+        #status.normal {
+            background-color: #4CAF50;
+        }
+
+        #status.warning {
+            background-color: #FF9800;
+        }
+
+        #status.danger {
+            background-color: #F44336;
+        }
+
+        #player {
+            position: absolute;
+            width: 40px;
+            height: 60px;
+            background-color: #3498db;
+            border-radius: 20px 20px 5px 5px;
+            transition: none;
+            z-index: 100;
+        }
+
+        #player::before {
+            content: '';
+            position: absolute;
+            top: -20px;
+            left: 5px;
+            width: 30px;
+            height: 30px;
+            background-color: #f1c40f;
+            border-radius: 50%;
+        }
+
+        #player::after {
+            content: '';
+            position: absolute;
+            bottom: -15px;
+            left: 5px;
+            width: 10px;
+            height: 15px;
+            background-color: #2c3e50;
+        }
+
+        #player.flipping {
+            animation: flip 0.3s ease-in-out;
+        }
+
+        @keyframes flip {
+            0% { transform: rotate(0deg); }
+            50% { transform: rotate(180deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .pedestrian {
+            position: absolute;
+            width: 20px;
+            height: 30px;
+            background-color: #e74c3c;
+            border-radius: 10px 10px 3px 3px;
+            z-index: 50;
+            transition: left 0.5s ease-in-out, top 0.5s ease-in-out;
+        }
+
+        .pedestrian::before {
+            content: '';
+            position: absolute;
+            top: -10px;
+            left: 2px;
+            width: 16px;
+            height: 16px;
+            background-color: #f39c12;
+            border-radius: 50%;
+        }
+
+        .pedestrian.watching {
+            background-color: #9b59b6;
+        }
+
+        .pedestrian.scared {
+            background-color: #e74c3c;
+            animation: shake 0.5s ease-in-out;
+        }
+
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-5px); }
+            75% { transform: translateX(5px); }
+        }
+
+        .pedestrian.running-away {
+            transition: left 2s ease-in-out, top 2s ease-in-out;
+        }
+
+        #instructions {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background-color: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            z-index: 1000;
+            max-width: 300px;
+        }
+
+        #instructions h3 {
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+
+        #instructions p {
+            margin: 3px 0;
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui">
+            <h2>游戏状态</h2>
+            <p>翻跟头次数: <span id="flip-count">0</span></p>
+            <p>路人数量: <span id="pedestrian-count">0</span></p>
+            <p>翻跟斗速度: <span id="flip-speed">0</span> 次/秒</p>
+            <div id="status" class="normal">正常状态</div>
+        </div>
+
+        <div id="player"></div>
+
+        <div id="instructions">
+            <h3>操作说明</h3>
+            <p>WASD - 移动角色</p>
+            <p>Shift + WASD - 奔跑</p>
+            <p>鼠标左键 - 翻跟斗</p>
+            <p>提示：翻跟斗会吸引路人围观</p>
+            <p>警告：翻太快（>4次/秒）持续5秒会吓跑路人！</p>
+        </div>
+    </div>
+
+    <script>
+        // 游戏状态
+        const gameState = {
+            player: {
+                x: window.innerWidth / 2 - 20,
+                y: window.innerHeight / 2 - 30,
+                speed: 5,
+                runSpeed: 10,
+                isRunning: false,
+                isFlipping: false
+            },
+            flipCount: 0,
+            flipSpeed: 0,
+            flipTimestamps: [],
+            pedestrians: [],
+            keys: {
+                w: false,
+                a: false,
+                s: false,
+                d: false
+            },
+            fastFlipStartTime: null,
+            isScaring: false
+        };
+
+        // DOM元素
+        const player = document.getElementById('player');
+        const flipCountEl = document.getElementById('flip-count');
+        const pedestrianCountEl = document.getElementById('pedestrian-count');
+        const flipSpeedEl = document.getElementById('flip-speed');
+        const statusEl = document.getElementById('status');
+        const gameContainer = document.getElementById('game-container');
+
+        // 初始化玩家位置
+        updatePlayerPosition();
+
+        // 键盘事件监听
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            if (key === 'w' || key === 'arrowup') gameState.keys.w = true;
+            if (key === 'a' || key === 'arrowleft') gameState.keys.a = true;
+            if (key === 's' || key === 'arrowdown') gameState.keys.s = true;
+            if (key === 'd' || key === 'arrowright') gameState.keys.d = true;
+            if (e.shiftKey) gameState.player.isRunning = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            if (key === 'w' || key === 'arrowup') gameState.keys.w = false;
+            if (key === 'a' || key === 'arrowleft') gameState.keys.a = false;
+            if (key === 's' || key === 'arrowdown') gameState.keys.s = false;
+            if (key === 'd' || key === 'arrowright') gameState.keys.d = false;
+            if (!e.shiftKey) gameState.player.isRunning = false;
+        });
+
+        // 鼠标左键翻跟斗
+        document.addEventListener('mousedown', (e) => {
+            if (e.button === 0) { // 左键
+                performFlip();
+            }
+        });
+
+        // 执行翻跟斗
+        function performFlip() {
+            if (gameState.player.isFlipping) return;
+            
+            gameState.player.isFlipping = true;
+            gameState.flipCount++;
+            flipCountEl.textContent = gameState.flipCount;
+            
+            // 记录翻跟斗时间戳
+            const now = Date.now();
+            gameState.flipTimestamps.push(now);
+            
+            // 只保留最近1秒的时间戳
+            const oneSecondAgo = now - 1000;
+            gameState.flipTimestamps = gameState.flipTimestamps.filter(ts => ts > oneSecondAgo);
+            
+            // 计算翻跟斗速度（次/秒）
+            gameState.flipSpeed = gameState.flipTimestamps.length;
+            flipSpeedEl.textContent = gameState.flipSpeed;
+            
+            // 添加翻跟斗动画
+            player.classList.add('flipping');
+            setTimeout(() => {
+                player.classList.remove('flipping');
+                gameState.player.isFlipping = false;
+            }, 300);
+            
+            // 吸引路人
+            attractPedestrians();
+        }
+
+        // 吸引路人
+        function attractPedestrians() {
+            // 有一定概率生成新的路人
+            if (Math.random() < 0.3 && gameState.pedestrians.length < 20) {
+                createPedestrian();
+            }
+            
+            // 让现有路人靠近玩家
+            gameState.pedestrians.forEach(pedestrian => {
+                if (!pedestrian.isScared && !pedestrian.isRunningAway) {
+                    pedestrian.isWatching = true;
+                    moveTowardsPlayer(pedestrian);
+                }
+            });
+        }
+
+        // 创建路人
+        function createPedestrian() {
+            const pedestrian = document.createElement('div');
+            pedestrian.className = 'pedestrian';
+            
+            // 在屏幕边缘随机位置生成
+            const edge = Math.floor(Math.random() * 4);
+            let x, y;
+            
+            switch (edge) {
+                case 0: // 顶部
+                    x = Math.random() * (window.innerWidth - 20);
+                    y = 50;
+                    break;
+                case 1: // 底部
+                    x = Math.random() * (window.innerWidth - 20);
+                    y = window.innerHeight - 100;
+                    break;
+                case 2: // 左侧
+                    x = 50;
+                    y = Math.random() * (window.innerHeight - 100);
+                    break;
+                case 3: // 右侧
+                    x = window.innerWidth - 70;
+                    y = Math.random() * (window.innerHeight - 100);
+                    break;
+            }
+            
+            pedestrian.style.left = `${x}px`;
+            pedestrian.style.top = `${y}px`;
+            
+            const pedestrianData = {
+                element: pedestrian,
+                x: x,
+                y: y,
+                isWatching: false,
+                isScared: false,
+                isRunningAway: false
+            };
+            
+            gameState.pedestrians.push(pedestrianData);
+            gameContainer.appendChild(pedestrian);
+            
+            updatePedestrianCount();
+        }
+
+        // 路人向玩家移动
+        function moveTowardsPlayer(pedestrian) {
+            const targetX = gameState.player.x + (Math.random() - 0.5) * 100;
+            const targetY = gameState.player.y + (Math.random() - 0.5) * 100;
+            
+            // 限制在玩家周围一定范围内
+            const minDistance = 50;
+            const dx = targetX - gameState.player.x;
+            const dy = targetY - gameState.player.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+            
+            if (distance < minDistance) {
+                const ratio = minDistance / distance;
+                pedestrian.x = gameState.player.x + dx * ratio;
+                pedestrian.y = gameState.player.y + dy * ratio;
+            } else {
+                pedestrian.x = targetX;
+                pedestrian.y = targetY;
+            }
+            
+            // 限制在屏幕内
+            pedestrian.x = Math.max(0, Math.min(window.innerWidth - 20, pedestrian.x));
+            pedestrian.y = Math.max(50, Math.min(window.innerHeight - 100, pedestrian.y));
+            
+            pedestrian.element.style.left = `${pedestrian.x}px`;
+            pedestrian.element.style.top = `${pedestrian.y}px`;
+            pedestrian.element.classList.add('watching');
+        }
+
+        // 吓跑路人
+        function scarePedestrians() {
+            gameState.isScaring = true;
+            statusEl.className = 'danger';
+            statusEl.textContent = '怪物！大家快跑！';
+            
+            gameState.pedestrians.forEach(pedestrian => {
+                if (!pedestrian.isRunningAway) {
+                    pedestrian.isScared = true;
+                    pedestrian.isRunningAway = true;
+                    pedestrian.element.classList.add('scared');
+                    
+                    // 向远离玩家的方向跑
+                    const dx = pedestrian.x - gameState.player.x;
+                    const dy = pedestrian.y - gameState.player.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    // 计算逃跑方向
+                    const runDistance = 500;
+                    const runX = pedestrian.x + (dx / distance) * runDistance;
+                    const runY = pedestrian.y + (dy / distance) * runDistance;
+                    
+                    pedestrian.element.classList.add('running-away');
+                    pedestrian.element.style.left = `${runX}px`;
+                    pedestrian.element.style.top = `${runY}px`;
+                    
+                    // 2秒后移除路人
+                    setTimeout(() => {
+                        if (pedestrian.element.parentNode) {
+                            pedestrian.element.parentNode.removeChild(pedestrian.element);
+                        }
+                        const index = gameState.pedestrians.indexOf(pedestrian);
+                        if (index > -1) {
+                            gameState.pedestrians.splice(index, 1);
+                        }
+                        updatePedestrianCount();
+                    }, 2000);
+                }
+            });
+        }
+
+        // 更新路人数量显示
+        function updatePedestrianCount() {
+            pedestrianCountEl.textContent = gameState.pedestrians.length;
+        }
+
+        // 更新玩家位置
+        function updatePlayerPosition() {
+            player.style.left = `${gameState.player.x}px`;
+            player.style.top = `${gameState.player.y}px`;
+        }
+
+        // 游戏循环
+        function gameLoop() {
+            // 移动玩家
+            const speed = gameState.player.isRunning ? gameState.player.runSpeed : gameState.player.speed;
+            
+            if (gameState.keys.w) {
+                gameState.player.y -= speed;
+            }
+            if (gameState.keys.s) {
+                gameState.player.y += speed;
+            }
+            if (gameState.keys.a) {
+                gameState.player.x -= speed;
+            }
+            if (gameState.keys.d) {
+                gameState.player.x += speed;
+            }
+            
+            // 限制玩家在屏幕内
+            gameState.player.x = Math.max(0, Math.min(window.innerWidth - 40, gameState.player.x));
+            gameState.player.y = Math.max(0, Math.min(window.innerHeight - 60, gameState.player.y));
+            
+            updatePlayerPosition();
+            
+            // 检查翻跟斗速度
+            checkFlipSpeed();
+            
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 检查翻跟斗速度
+        function checkFlipSpeed() {
+            const now = Date.now();
+            
+            // 更新翻跟斗速度（移除超过1秒的时间戳）
+            const oneSecondAgo = now - 1000;
+            gameState.flipTimestamps = gameState.flipTimestamps.filter(ts => ts > oneSecondAgo);
+            gameState.flipSpeed = gameState.flipTimestamps.length;
+            flipSpeedEl.textContent = gameState.flipSpeed;
+            
+            // 检查是否持续高速翻跟斗
+            if (gameState.flipSpeed > 4) {
+                if (!gameState.fastFlipStartTime) {
+                    gameState.fastFlipStartTime = now;
+                    statusEl.className = 'warning';
+                    statusEl.textContent = '警告：翻太快了！';
+                } else if (now - gameState.fastFlipStartTime > 5000) {
+                    // 持续高速翻跟斗超过5秒
+                    if (!gameState.isScaring) {
+                        scarePedestrians();
+                    }
+                }
+            } else {
+                // 速度恢复正常
+                gameState.fastFlipStartTime = null;
+                gameState.isScaring = false;
+                statusEl.className = 'normal';
+                statusEl.textContent = '正常状态';
+            }
+        }
+
+        // 启动游戏循环
+        gameLoop();
+
+        // 窗口大小改变时调整
+        window.addEventListener('resize', () => {
+            // 确保玩家在新窗口内
+            gameState.player.x = Math.max(0, Math.min(window.innerWidth - 40, gameState.player.x));
+            gameState.player.y = Math.max(0, Math.min(window.innerHeight - 60, gameState.player.y));
+            updatePlayerPosition();
+        });
+    </script>
+</body>
+</html>
