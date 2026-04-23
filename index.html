@@ -254,9 +254,7 @@
 
         // 执行翻跟斗
         function performFlip() {
-            if (gameState.player.isFlipping) return;
-            
-            gameState.player.isFlipping = true;
+            // 不再限制翻跟斗频率，让点击速度直接反映翻跟斗速度
             gameState.flipCount++;
             flipCountEl.textContent = gameState.flipCount;
             
@@ -272,12 +270,11 @@
             gameState.flipSpeed = gameState.flipTimestamps.length;
             flipSpeedEl.textContent = gameState.flipSpeed;
             
-            // 添加翻跟斗动画
+            // 添加翻跟斗动画 - 改进版，支持连续翻跟斗
+            // 先移除动画类，然后强制重排，再添加动画类，这样可以连续触发动画
+            player.classList.remove('flipping');
+            void player.offsetWidth; // 强制重排，让动画可以重新开始
             player.classList.add('flipping');
-            setTimeout(() => {
-                player.classList.remove('flipping');
-                gameState.player.isFlipping = false;
-            }, 300);
             
             // 吸引路人
             attractPedestrians();
